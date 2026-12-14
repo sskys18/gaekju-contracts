@@ -1,66 +1,67 @@
-# gaekju-contracts
+# Gaekju Contracts
 
-ZK-settlement-layer contracts for Korean tokenized securities (STO), targeting Giwa Chain (OP Stack L2).
+Solidity contracts for Gaekju's proof-batched perpetual exchange design on Giwa Chain. This is a Foundry contract repository, not a complete exchange service. It is also separate from the [Gaekju RWA settlement demo](https://github.com/sskys18/gaekju-rwa-settlement-demo).
 
-> **Version:** v0.1 (initial public release, pre-audit).
-> **Status:** Pre-mainnet. Testnet deploy 2026-05-29. Pre-audit. Use at your own risk.
-> **License:** MIT.
-> **Pivot context:** This codebase originated as a perpetual-DEX project and pivoted to RWA settlement on 2026-05-27. Perp-era contracts (`PositionManager`, `MarginEngine`, `LiquidationEngine`) are **Phase 1 baseline** and will be removed during the Phase 2 RWA refactor.
+## Status and boundaries
 
-## What this is
+This is an early, unaudited contract baseline. It is not approved for production use or real funds. The repository contains the on-chain modules, tests, and deployment scripts; it does not contain the Rust sequencer, an SP1 prover service, a frontend, production operator infrastructure, or end-to-end key management. No supported deployment addresses are published here.
 
-- The **contract surface** for a planned ZK settlement pipeline: signed EIP-712 intents → off-chain Rust sequencer → SP1 zkVM proof → `Settlement.sol` verifies and applies state delta.
-- v0.1 ships **contracts only**. The off-chain Rust sequencer and SP1 prover are private (Phase 1 sequencer exists; prover is planned but not yet built).
-- Intended deployment: settlement and audit overlay for licensed Korean operators (증권사, 계좌관리기관, KSD). Not a venue operator. Not the legal book of record.
+The code targets the perpetual-exchange design. Its modules include a proof-aware `Settlement`, collateral `Vault`, `PositionManager`, margin and liquidation engines, oracle and market configuration contracts, and a `Router`. It is not an implementation of securities issuance, investor custody, or a regulated RWA workflow.
 
-## What this is not
+## Architecture
 
-- Not a token launch. No governance token. No KR ICO.
-- Not a derivatives product (perp era is being unwound).
-- Not retail-facing.
+The project design moves order matching off-chain. Traders sign EIP-712 intents for a Rust sequencer; an SP1 prover is intended to re-execute the matching state machine and produce a proof for each batch. `Settlement` is the on-chain batch entry point: it calls an injected verifier, checks batch and state-root continuity, enforces force-inclusion rules, and dispatches accepted state changes to the Vault and position contracts.
 
-## Build
+```text
+Trader --EIP-712 intent--> Rust sequencer --batch--> SP1 prover
+                                                     |
+                                                proof + batch
+                                                     v
+                                           Settlement.applyBatch
+                                                |           |
+                                                v           v
+                                              Vault   PositionManager
 
+Trader --deposit/withdraw--> Router --> Vault
+Trader --forceInclude-----> Router --> Settlement
 ```
+
+This diagram describes the intended system boundary. The off-chain services are not part of this repository, and the presence of a verifier interface does not mean a production prover/verifier deployment is included. Tests use mocks for external dependencies.
+
+## Build and test
+
+Requirements: Foundry, including `forge`. The repository uses Solidity 0.8.28, via-IR, and 200 optimizer runs. Dependencies are vendored under `lib/`.
+
+```sh
 git clone https://github.com/sskys18/gaekju-contracts.git
 cd gaekju-contracts
 forge build
 forge test -vvv
 ```
 
-Dependencies (`forge-std`, OpenZeppelin contracts + upgradeable, Pyth SDK) are vendored under `lib/` — no `forge install` or submodule init needed. Requires Foundry (`foundryup`), solc 0.8.28, via-IR enabled, optimizer 200 runs.
+These commands compile and test the local contracts. Passing local tests is not an audit, a security guarantee, or proof that the off-chain exchange architecture is operational.
 
-## Deployments
+## Repository layout
 
-| Network | Settlement.sol | Vault.sol | OracleAdapter.sol | Router.sol | Block |
-|---------|----------------|-----------|-------------------|------------|-------|
-| Giwa testnet | pending 2026-05-29 deploy | pending | pending | pending | pending |
-
-Canonical deployment addresses will be published under [`deployments/`](./deployments/) after the D-2 testnet deploy. v0.1 ships with the directory empty.
-
-## Intended architecture
-
-```
-              ┌──────────────────────────────┐
-investor ──▶ │ Rust sequencer (private, P1) │ ──▶ batch ──┐
-              └──────────────────────────────┘            │
-                                                          ▼
-              ┌──────────────────────────────┐    ┌────────────────┐
-              │ SP1 zkVM prover (planned)    │──▶ │ Settlement.sol │  ← this repo (v0.1)
-              └──────────────────────────────┘    └────────────────┘
-                                                          │
-                                                          ▼
-                                                 Vault.sol / Router.sol / OracleAdapter.sol  ← this repo (v0.1)
+```text
+src/          Solidity contracts, interfaces, and fixed-point math
+script/       Foundry deployment scripts
+test/         Unit, integration, and fuzz tests
+lib/          Vendored Solidity dependencies
 ```
 
-Off-chain components (sequencer in development, prover planned) live in a private repo. v0.1 of this public repo is **contracts-only**; off-chain pipeline is not included.
+The contract tests cover modules such as settlement, vault accounting, positions, margin, routing, and liquidation. Review the corresponding tests and source before using or modifying a contract.
 
-## Disclosures
+## Related architecture documents
 
-- **Unaudited.** Testnet only. No production use.
-- **Phase 1 contracts (perp) present but deprecated** — removed in Phase 2.
-- **Active refactor.** Public `main` will track Phase 2 work.
+The detailed system design is maintained in the main [Gaekju repository](https://github.com/sskys18/gaekju):
 
-## Contact
+- [Smart contract architecture](https://github.com/sskys18/gaekju/blob/main/docs/architecture/contracts.md)
+- [Rust backend architecture](https://github.com/sskys18/gaekju/blob/main/docs/architecture/rust-backend.md)
+- [ADR-0012: zkVM-proven off-chain matcher](https://github.com/sskys18/gaekju/blob/main/docs/adr/0012-zkvm-matcher-pivot.md)
 
-`jcs25822@gmail.com` — 정산 도입 문의
+For a separate RWA-focused prototype, see the [RWA settlement demo](https://github.com/sskys18/gaekju-rwa-settlement-demo). Its mock-verifier trust model and contracts should not be confused with this repository's perpetual-exchange contracts.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
